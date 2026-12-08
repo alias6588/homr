@@ -200,6 +200,29 @@ barline . . . . .""",
         )
         self.assertEqual(len(measures), 2)
 
+    def test_a_repeat_end_right_after_a_barline_is_a_measure_repeat_sign(self) -> None:
+        # % between two measures: the model reads its dots as a repeat end
+        measures = self._measures("""clef_G2 . . . . upper
+timeSignature/4 . . . . .
+note_1 C4 _ _ _ upper
+barline . . . . .
+repeatEnd . . . . .
+note_1 D4 _ _ _ upper
+barline . . . . .""")
+        self.assertEqual(len(measures), 3)
+        self.assertEqual([len(_notes(m)) for m in measures], [1, 0, 1])
+        self.assertEqual(list(measures[0].iter("repeat")), [])
+
+    def test_a_real_repeat_end_after_notes_stays_a_repeat(self) -> None:
+        measures = self._measures("""clef_G2 . . . . upper
+timeSignature/4 . . . . .
+note_1 C4 _ _ _ upper
+repeatEnd . . . . .
+note_1 D4 _ _ _ upper
+barline . . . . .""")
+        self.assertEqual(len(measures), 2)
+        self.assertEqual([r.get("direction") for r in measures[0].iter("repeat")], ["backward"])
+
     def test_empty_pickup_measure_is_kept(self) -> None:
         # A part with nothing in the pickup measure still has the measure
         measures = self._measures("""clef_G2 . . . . upper

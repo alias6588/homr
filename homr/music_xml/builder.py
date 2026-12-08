@@ -197,7 +197,7 @@ class PartBuilder:
         self.nominator = Fraction(self.beats, denominator)
         self.measure.items.append(m.Time(str(self.beats), str(denominator), self.time))
 
-    def on_barline(self, group: SymbolChord, _: int) -> None:
+    def on_barline(self, group: SymbolChord, index: int) -> None:
         """
         Barlines and repeats. A sign which ends a measure goes to its right barline and
         closes it. If the measure has no notes yet (the sign is at the start of a line, or
@@ -208,6 +208,13 @@ class PartBuilder:
         rhythm = group.rhythm
         right, left = _REPEATS.get(rhythm, (_bar_style(rhythm), []))
         is_empty_measure = self.is_empty_measure(group)
+        if self.is_measure_repeat_sign(rhythm, index):
+            # The measure of a measure-repeat sign ends here and has no notes; an
+            # application can tell it from an empty measure, which has a measure rest.
+            self.close_measure()
+            if left:
+                _add_signs(self.measure.barline("left"), left)
+            return
         if right is not None:
             is_empty_pickup = "barline" in rhythm and not self.part.measures
             if is_empty_measure:
@@ -222,6 +229,16 @@ class PartBuilder:
             self.close_measure()  # the repeated section starts with the next measure
         if left:
             _add_signs(self.measure.barline("left"), left)
+
+    def is_measure_repeat_sign(self, rhythm: str, index: int) -> bool:
+        """
+        The model has no token for a measure-repeat sign (%). It reads its dots and
+        slash as a repeat end right after the barline which opens the measure, with
+        nothing between them. A real repeat end replaces that barline instead.
+        """
+        if not rhythm.startswith("repeatEnd") or self.measure.has_notes() or not self.part.measures:
+            return False
+        return index > 0 and kind_of(self.groups[index - 1]) == "barline"
 
     def is_empty_measure(self, group: SymbolChord) -> bool:
         """
