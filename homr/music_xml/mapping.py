@@ -66,7 +66,9 @@ DURATION_NAMES = {
 }
 DURATION_NUMBER = {name: number for number, name in DURATION_NAMES.items()}
 
-LIFT_TO_ALTER = {"N": 0, "#": 1, "##": 2, "b": -1, "bb": -2}
+LIFT_TO_ALTER: dict[str, int | float] = {
+    "N": 0, "#": 1, "##": 2, "b": -1, "bb": -2, "k": -0.5, "s": 0.5
+}
 
 # <accidental> -> lift
 ACCIDENTAL_TO_LIFT = {
@@ -79,6 +81,12 @@ ACCIDENTAL_TO_LIFT = {
     "sharp-sharp": "##",
     "natural-sharp": "#",
     "natural-flat": "b",
+    # Persian koron and sori; MusicXML spells them koron/sori first
+    "koron": "k",
+    "sori": "s",
+    "quarter-flat": "k",
+    "quarter-sharp": "s",
+    "slash-flat": "k",
 }
 # The generator writes the first spelling of each alter
 ALTER_TO_ACCIDENTAL = {
@@ -101,9 +109,15 @@ def read_bar_style(style: str) -> str | None:
     return None
 
 
-def alter_to_lift(alter: int) -> str:
+def alter_to_lift(alter: float) -> str:
     if alter == 0:
         return "N"
+    if alter == -0.5:
+        return "k"
+    if alter == 0.5:
+        return "s"
+    if alter != int(alter):
+        return "_"  # other microtones (e.g. three quarter sharps) have no sign in the vocabulary
     if alter > 0:
         return "#" if alter == 1 else "##"
     return "b" if alter == -1 else "bb"

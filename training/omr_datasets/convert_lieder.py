@@ -854,14 +854,8 @@ def write_index(
                     )
 
 
-def convert_lieder(only_recreate_token_files: bool = False) -> None:
-    if platform.system() == "Windows":
-        eprint("Transformer training is only implemented for Linux")
-        eprint("Feel free to submit a PR to support Windows")
-        eprint("Running MuseScore with the -j parameter on Windows doesn't work")
-        eprint("https://github.com/musescore/MuseScore/issues/16221")
-        sys.exit(1)
-
+def download_musescore() -> None:
+    """Downloads the MuseScore AppImage that renders the scores, if it isn't there yet."""
     if not os.path.exists(musescore_path):
         eprint("Downloading MuseScore from https://musescore.org/")
         download_file(
@@ -880,6 +874,17 @@ def convert_lieder(only_recreate_token_files: bool = False) -> None:
         )
 
         os.chmod(musescore_path, perms)  # chmod 755
+
+
+def convert_lieder(only_recreate_token_files: bool = False) -> None:
+    if platform.system() == "Windows":
+        eprint("Transformer training is only implemented for Linux")
+        eprint("Feel free to submit a PR to support Windows")
+        eprint("Running MuseScore with the -j parameter on Windows doesn't work")
+        eprint("https://github.com/musescore/MuseScore/issues/16221")
+        sys.exit(1)
+
+    download_musescore()
 
     if not os.path.exists(lieder):
         eprint("Downloading Lieder from https://github.com/OpenScore/Lieder")

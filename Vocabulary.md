@@ -4,7 +4,7 @@ The vocabulary is closely linked to how the transformer operates. Symbols are di
 
 1. **Rhythm**: covers note durations (including augmentation dots), rests, clefs, key signatures, time signatures, barlines, and general musical symbols such as repeats and dynamics. The term _rhythm_ can therefore be misleading, as it encodes more than just rhythmic values.
 2. **Pitch**: represents absolute pitches (C0–B9).
-3. **Lift**: represents accidentals (sharp, flat, natural, etc.).
+3. **Lift**: represents accidentals: `#`, `##`, `N`, `b`, `bb`, and the Persian microtonal signs `k` (koron, a quarter tone flat, alter -0.5) and `s` (sori, a quarter tone sharp, alter +0.5). `_` means no sign. A checkpoint trained before koron/sori existed can be grown with `python -m training.transformer.expand_lift old.pth grown.pth`.
 4. **Articulation**: represents articulation markings (staccato, accent, trill, etc.).
 5. **Slur**: represents slurs and ties, and beams, see [Beams](#beams).
 6. **Position**: represents staff position for notes, rests, and clefs (upper or lower staff), see [Positions and voices](#positions-and-voices).

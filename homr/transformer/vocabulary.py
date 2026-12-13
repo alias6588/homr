@@ -150,7 +150,9 @@ def build_rhythm() -> dict[str, int]:
 
 
 def build_lift() -> dict[str, int]:
-    lifts = [nonote, empty, "#", "##", "N", "b", "bb"]
+    # Koron (k, a quarter tone flat) and sori (s, a quarter tone sharp) are the Persian
+    # microtonal signs. They come last so the ids of the older lifts stay the same.
+    lifts = [nonote, empty, "#", "##", "N", "b", "bb", "k", "s"]
     return build_dict(lifts)
 
 

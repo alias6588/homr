@@ -4,7 +4,7 @@ from homr.music_xml import mapping
 from homr.music_xml import model as m
 
 
-def _key_signature_alters(fifths: int) -> dict[str, int]:
+def _key_signature_alters(fifths: int) -> dict[str, float]:
     if fifths > 0:
         return dict.fromkeys("FCGDAEB"[:fifths], 1)
     if fifths < 0:
@@ -14,7 +14,7 @@ def _key_signature_alters(fifths: int) -> dict[str, int]:
 
 def add_accidentals(part: m.Part) -> None:
     """Adds printed signs to the notes, without changing sounding pitches."""
-    key_alters: dict[str, int] = {}
+    key_alters: dict[str, float] = {}
     for measure in part.measures:
         for key in (item for item in measure.items if isinstance(item, m.Key)):
             key_alters = _key_signature_alters(key.fifths)
@@ -25,15 +25,16 @@ def _add_measure_accidentals(measure: m.Measure, key_alters: dict[str, int]) -> 
     """A sign holds until the end of the measure for its staff, step and octave."""
     # A note tied into the first measure of a new line restates its sign
     new_line = any(isinstance(item, m.NewSystem) for item in measure.items)
-    active: dict[tuple[int, str, str], int] = {}
-    printed: set[tuple[int, tuple[int, str, str], int]] = set()
+    active: dict[tuple[int, str, str], float] = {}
+    printed: set[tuple[int, tuple[int, str, str], float]] = set()
     # Grace notes share the onset of the note they precede, but sound first
     for note in sorted(measure.notes(), key=lambda n: (n.start, not n.is_grace)):
         if note.pitch is None or ("stop" in note.ties and not (new_line and note.start == 0)):
             continue
         step = note.pitch.step
         pitch_key = (note.staff, step, note.pitch.octave)
-        alter = int(note.pitch.alter or 0)
+        # Koron and sori are half alters (±0.5), so the alter is not truncated to an int
+        alter = note.pitch.alter or 0
         if alter != active.get(pitch_key, key_alters.get(step, 0)):
             # Two voices on the same note at the same time share one sign
             unison = (note.start, pitch_key, alter)

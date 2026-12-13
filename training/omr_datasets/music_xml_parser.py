@@ -520,7 +520,7 @@ def _lift(note: m.Note) -> str:
         return mapping.ACCIDENTAL_TO_LIFT.get(note.accidental.strip(), empty)
     if note.pitch is None or note.pitch.alter is None:
         return empty
-    return mapping.alter_to_lift(int(note.pitch.alter))
+    return mapping.alter_to_lift(note.pitch.alter)
 
 
 def _join(tokens: Iterable[str]) -> str:
