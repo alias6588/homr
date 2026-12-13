@@ -63,3 +63,5 @@ _build/
 /*.org
 /*.html
 /temp
+# MuseScore batch job written by convert_lieder while rendering
+/job.json
