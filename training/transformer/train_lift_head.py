@@ -25,6 +25,7 @@ from homr.simple_logging import eprint
 from homr.transformer.configs import Config
 from training.transformer.expand_lift import expand_lift_state
 
+LENGTH_BUCKET = 64
 BRANCHES = ("rhythms", "pitchs", "lifts", "articulations", "slurs", "positions", "mask")
 
 
@@ -48,7 +49,11 @@ def build_cache(cache_dir: Path, index_files: list[str], variants: int, limit: i
             target = cache_dir / f"{idx}-{variant}.pt"
             if target.exists():
                 continue
-            sample = loader[idx]  # a fresh random augmentation each time
+            try:
+                sample = loader[idx]  # a fresh random augmentation each time
+            except KeyError as error:  # a token outside the model vocabulary, e.g. 'unstress'
+                eprint(f"skipping staff {idx}: unknown token {error}")
+                continue
             context = encoder.generate(sample["inputs"].unsqueeze(0).numpy())
             record = {k: sample[k] for k in BRANCHES}
             record["context"] = torch.from_numpy(context.astype(np.float16))
@@ -89,7 +94,9 @@ def _batches(files: list[Path], batch_size: int) -> list[list[Path]]:
 def _collate(paths: list[Path]) -> dict[str, torch.Tensor]:
     records = [torch.load(p, weights_only=True) for p in paths]
     # Trim the padding shared by the whole batch, like collate_trimmed in data_loader.py
+    # Round up to a few fixed lengths: many distinct shapes fragment the CPU allocator and memory grows
     length = int(max(r["mask"].sum() for r in records)) + 1
+    length = min(-(-length // LENGTH_BUCKET) * LENGTH_BUCKET, records[0]["mask"].shape[0])
     batch = {k: torch.stack([r[k][:length] for r in records]) for k in BRANCHES}
     batch["context"] = torch.cat([r["context"] for r in records]).float()
     return batch
