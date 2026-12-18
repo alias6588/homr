@@ -22,14 +22,19 @@ from training.omr_datasets.convert_grandstaff import (
 )
 from training.omr_datasets.convert_lieder import convert_lieder, lieder_train_index
 from training.omr_datasets.convert_pdmx import convert_pdmx, pdmx_train_index
-from training.omr_datasets.convert_persian import convert_persian, persian_train_index
-from training.omr_datasets.sol_labeling import sol_train_index
+from training.omr_datasets.convert_persian import (
+    convert_persian,
+    convert_persian_western,
+    persian_train_index,
+    western_train_index,
+)
 from training.omr_datasets.filter_from_index import (
     read_invalid_tokens,
     without_invalid_tokens,
     write_invalid_tokens,
 )
 from training.omr_datasets.photo_index import photos_train_index
+from training.omr_datasets.sol_labeling import sol_train_index
 from training.run_id import get_run_id
 from training.transformer.data_loader import collate_trimmed, label_names, load_dataset
 from training.transformer.distribute import Distribute
@@ -131,6 +136,8 @@ def _check_datasets_are_present(selected_datasets: list[str], invalid_tokens_fil
 
         if dataset == persian_train_index and not os.path.exists(persian_train_index):
             convert_persian()
+        if dataset == western_train_index and not os.path.exists(western_train_index):
+            convert_persian_western()
 
         if dataset == photos_train_index and not os.path.exists(photos_train_index):
             # imported here: it needs the engraving libraries, which only this converter uses
@@ -170,8 +177,10 @@ def train_transformer(
         photos_train_index,
         # PDMX with koron and sori (Persian quarter tones), about a fifth of the mix
         persian_train_index,
+        # The same scores left Western, so koron/sori don't take over plain sharps and flats
+        western_train_index,
     ]
-    dataset_weights = [1.0, 1.0, 1.0, 1.0, 1.0]
+    dataset_weights = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
     if os.path.exists(sol_train_index):
         # Real koron/sori staves labeled by hand (sol_labeling.py): few, so weighted up.
         # Not built here: they come from people, not from a download.

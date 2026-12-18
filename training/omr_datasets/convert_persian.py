@@ -2,8 +2,9 @@
 Synthetic training staves with the Persian koron (quarter tone flat) and sori (quarter tone sharp).
 
 No large engraved corpus of Persian music exists, so PDMX scores are "persianized": inside a
-measure some printed flats become koron and sharps become sori, and a few unaltered notes get a
-koron or sori of their own. The changed scores are then rendered and cut into staves exactly like
+measure some printed flats become koron and sharps become sori, some notes altered by the key
+signature get a printed koron or sori that overrides it, and a few unaltered notes get a koron or
+sori of their own. The changed scores are then rendered and cut into staves exactly like
 convert_pdmx.py does (MuseScore with rotating SMuFL fonts, Verovio for a second look), so koron and
 sori are seen in the same page layouts as every other sign.
 
@@ -11,6 +12,7 @@ The PDMX scores used here are the ones after those convert_pdmx.py takes, so no 
 datasets.
 
     python -m training.omr_datasets.convert_persian
+    python -m training.omr_datasets.convert_persian --western   # same scores, left unchanged
 """
 
 import io
@@ -37,6 +39,7 @@ from training.omr_datasets.convert_pdmx import (
 from training.omr_datasets.convert_pdmx import (
     _load_filtered_paths,
     download_pdmx,
+    pdmx_mxl_root,
 )
 
 script_location = os.path.dirname(os.path.realpath(__file__))
@@ -46,11 +49,19 @@ persian_train_index = os.path.join(persian_root, "index.txt")
 persian_mxl = os.path.join(persian_root, "mxl")
 rendered_scores = os.path.join(persian_root, "rendered_scores")
 flat_persian = os.path.join(persian_root, "flat")
+# The same scores left Western: koron/sori must not be learned at the cost of plain sharps and flats
+western_root = os.path.join(git_root, "datasets", "persian-western")
+western_train_index = os.path.join(western_root, "index.txt")
+western_rendered_scores = os.path.join(western_root, "rendered_scores")
+flat_western = os.path.join(western_root, "flat")
 
 _TARGET_FILES = 4000  # ~20K staves
 
 # Share of eligible printed flats/sharps that become koron/sori
 REPLACE_PROBABILITY = 0.5
+# Share of eligible notes altered only by the key signature that get a printed koron/sori. Common
+# in Persian scores (E koron under a Bb-Eb signature); without it the model trusts the signature
+OVERRIDE_KEY_PROBABILITY = 0.15
 # Share of eligible unaltered notes that get a koron or sori of their own
 INJECT_PROBABILITY = 0.08
 # Koron is far more common than sori in Persian music (dastgah Shur, Segah, Homayun, ...)
@@ -157,6 +168,8 @@ def persianize_measure(measure: ET.Element, rng: random.Random) -> int:
             new_alter, sign = -0.5, _KORON
         elif alter == 1 and printed == "sharp" and rng.random() < REPLACE_PROBABILITY:
             new_alter, sign = 0.5, _SORI
+        elif alter in (-1, 1) and printed is None and rng.random() < OVERRIDE_KEY_PROBABILITY:
+            new_alter, sign = (-0.5, _KORON) if alter == -1 else (0.5, _SORI)
         elif alter == 0 and printed in (None, "natural") and rng.random() < INJECT_PROBABILITY:
             new_alter, sign = (-0.5, _KORON) if rng.random() < KORON_SHARE else (0.5, _SORI)
         else:
@@ -249,6 +262,42 @@ def convert_persian(only_recreate_token_files: bool = False) -> None:
     eprint("Done indexing")
 
 
+def western_twin_sources(persianized: Path, pdmx_mxl: Path) -> list[Path]:
+    """The PDMX originals of the persianized scores, in a fixed order."""
+    stems = {path.name.removesuffix("-fa.mxl") for path in persianized.glob("*-fa.mxl")}
+    return sorted(path for path in pdmx_mxl.rglob("*.mxl") if path.stem in stems)
+
+
+def _convert_western_token_and_image(path: Path) -> list[str]:
+    return convert_xml_and_svg_file(path, False, flat_western)
+
+
+def _convert_western_file_only_token(path: Path) -> list[str]:
+    return convert_xml_and_svg_file(path, True, flat_western)
+
+
+def convert_persian_western(only_recreate_token_files: bool = False) -> None:
+    """Renders the Western originals of the Persian set; needs their .mxl files, not PDMX.csv."""
+    download_musescore()
+    for folder in (western_root, western_rendered_scores, flat_western):
+        os.makedirs(folder, exist_ok=True)
+    sources = western_twin_sources(Path(persian_mxl), Path(pdmx_mxl_root))
+    eprint(f"Rendering {len(sources)} Western twins of the Persian scores")
+    create_musicxml_and_svg_files_from_mxl(sources, western_rendered_scores)
+    music_xml_files = list(Path(western_rendered_scores).rglob("*.musicxml"))
+    write_index(
+        western_train_index,
+        music_xml_files,
+        _convert_western_file_only_token
+        if only_recreate_token_files
+        else _convert_western_token_and_image,
+    )
+    eprint("Done indexing")
+
+
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
-    convert_persian("--only-tokens" in sys.argv)
+    if "--western" in sys.argv:
+        convert_persian_western("--only-tokens" in sys.argv)
+    else:
+        convert_persian("--only-tokens" in sys.argv)

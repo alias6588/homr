@@ -13,12 +13,17 @@ personal data). This module turns them into training staves in two steps around 
               vocabulary and writes it to datasets/sol, split into train/val/test by *page* so no
               page is in two splits. Staves labeled by two people report their lift agreement.
 
-    python -m training.omr_datasets.sol_labeling prelabel <export dir> <work dir>
+    python -m training.omr_datasets.sol_labeling prelabel <export dir> <work dir> [decoder.onnx]
     python -m training.omr_datasets.sol_labeling import <label studio export.json> <work dir>
+
+The optional decoder drafts with a fine-tuned fp16 decoder (one that already reads koron and sori),
+so annotators confirm its koron/sori instead of typing them all in.
 
 Label Studio serves the staff images from the work dir: start it with
 LOCAL_FILES_SERVING_ENABLED=true and LOCAL_FILES_DOCUMENT_ROOT=<work dir>, then create a project
-with <work dir>/label_config.xml and import <work dir>/tasks.json. Keep it on our own network: the
+with <work dir>/label_config.xml, add a Local Storage on <work dir>/staves (Label Studio serves
+local files only from a registered storage; don't sync it, the tasks come from tasks.json) and
+import <work dir>/tasks.json. Keep it on our own network: the
 pages are real uploads.
 """
 
@@ -73,7 +78,7 @@ def hint_text(hints: list[dict[str, Any]], first_bar: int, bars: int) -> str:
     inside = [h for h in hints if first_bar - 1 <= h["measure"] <= last_bar + 1]
     if not inside:
         return "No koron/sori in the user's sheet for these bars (they may still be there)."
-    notes = ", ".join(f'{h["sign"]} {h["step"]}{h["octave"]} (bar {h["measure"]})' for h in inside)
+    notes = ", ".join(f"{h['sign']} {h['step']}{h['octave']} (bar {h['measure']})" for h in inside)
     return f"User's sheet, bars {first_bar}-{last_bar}: {notes}"
 
 
@@ -83,7 +88,9 @@ def split_of(page_id: str) -> str:
     return "test" if bucket == 0 else "val" if bucket == 1 else "train"
 
 
-def _read_page(image_path: Path, config: Any, transformer: Any) -> list[tuple[Any, list[EncodedSymbol], int]]:
+def _read_page(
+    image_path: Path, config: Any, transformer: Any
+) -> list[tuple[Any, list[EncodedSymbol], int]]:
     """(straightened staff image, model tokens, system row) of every staff on the page."""
     from homr import staff_parsing  # noqa: PLC0415 - only prelabel needs the reader
     from homr.debug import Debug  # noqa: PLC0415
@@ -115,9 +122,23 @@ def _read_page(image_path: Path, config: Any, transformer: Any) -> list[tuple[An
     return result
 
 
-def prelabel(export_dir: Path, work_dir: Path) -> None:
+def use_decoder(decoder_onnx: Path) -> None:
+    """Makes homr read staves with the given fp16 decoder instead of the released one."""
+    import onnxruntime as ort  # noqa: PLC0415
+
+    from homr.transformer import staff2score  # noqa: PLC0415
+    from homr.transformer.decoder_inference import ScoreDecoder  # noqa: PLC0415
+
+    session = ort.InferenceSession(str(decoder_onnx))
+    staff2score.get_decoder = lambda config: ScoreDecoder(session, True, False, config=config)
+
+
+def prelabel(export_dir: Path, work_dir: Path, decoder_onnx: Path | None = None) -> None:
     from homr.main import ProcessingConfig  # noqa: PLC0415
     from homr.transformer.configs import Config  # noqa: PLC0415
+
+    if decoder_onnx:
+        use_decoder(decoder_onnx)
 
     config = ProcessingConfig(
         enable_debug=False,
@@ -154,22 +175,32 @@ def prelabel(export_dir: Path, work_dir: Path) -> None:
             cv2.imwrite(str(staves_dir / f"{name}.png"), staff_image)
             draft = token_lines_to_str(symbols)
             (staves_dir / f"{name}.draft.tokens").write_text(draft, encoding="utf-8")
-            tasks.append({
-                "data": {
-                    "image": f"/data/local-files/?d=staves/{name}.png",
-                    "staff": name,
-                    "page": item["id"],
-                    "evidence": item.get("evidence"),
-                    "hint": hint_text(item.get("hints", []), first_bar_of_row[row], _bars(symbols)),
-                },
-                "predictions": [{
-                    "model_version": "homr-draft",
-                    "result": [{
-                        "from_name": "tokens", "to_name": "staff", "type": "textarea",
-                        "value": {"text": [draft]},
-                    }],
-                }],
-            })
+            tasks.append(
+                {
+                    "data": {
+                        "image": f"/data/local-files/?d=staves/{name}.png",
+                        "staff": name,
+                        "page": item["id"],
+                        "evidence": item.get("evidence"),
+                        "hint": hint_text(
+                            item.get("hints", []), first_bar_of_row[row], _bars(symbols)
+                        ),
+                    },
+                    "predictions": [
+                        {
+                            "model_version": "homr-draft",
+                            "result": [
+                                {
+                                    "from_name": "tokens",
+                                    "to_name": "staff",
+                                    "type": "textarea",
+                                    "value": {"text": [draft]},
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
     (work_dir / "tasks.json").write_text(json.dumps(tasks, indent=1), encoding="utf-8")
     (work_dir / "label_config.xml").write_text(LABEL_CONFIG, encoding="utf-8")
     eprint(f"{len(tasks)} staff tasks written to {work_dir / 'tasks.json'}", dict(dropped))
@@ -241,10 +272,14 @@ def import_labels(export_file: Path, work_dir: Path, out_dir: Path = sol_root) -
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4 or sys.argv[1] not in ("prelabel", "import"):  # noqa: PLR2004
+    valid = (sys.argv[1:2] == ["prelabel"] and len(sys.argv) in (4, 5)) or (
+        sys.argv[1:2] == ["import"] and len(sys.argv) == 4  # noqa: PLR2004
+    )
+    if not valid:
         eprint(__doc__)
         sys.exit(1)
     if sys.argv[1] == "prelabel":
-        prelabel(Path(sys.argv[2]), Path(sys.argv[3]))
+        decoder = Path(sys.argv[4]) if len(sys.argv) == 5 else None  # noqa: PLR2004
+        prelabel(Path(sys.argv[2]), Path(sys.argv[3]), decoder)
     else:
         import_labels(Path(sys.argv[2]), Path(sys.argv[3]))

@@ -29,7 +29,11 @@ def signs(m: ET.Element) -> list[tuple[str | None, str | None]]:
 
 def always() -> mock._patch:  # type: ignore[type-arg]
     return mock.patch.multiple(
-        convert_persian, REPLACE_PROBABILITY=1.0, INJECT_PROBABILITY=1.0, KORON_SHARE=1.0
+        convert_persian,
+        REPLACE_PROBABILITY=1.0,
+        OVERRIDE_KEY_PROBABILITY=1.0,
+        INJECT_PROBABILITY=1.0,
+        KORON_SHARE=1.0,
     )
 
 
@@ -47,10 +51,24 @@ def test_printed_sharp_becomes_sori() -> None:
     assert signs(m) == [("0.5", "sori")]
 
 
-def test_key_signature_flat_without_a_printed_sign_is_left_alone() -> None:
+def test_key_signature_flat_gets_a_printed_koron_for_the_whole_measure() -> None:
     m = measure(note(-1), note(-1))
     with always():
-        assert persianize_measure(m, random.Random(0)) == 0
+        assert persianize_measure(m, random.Random(0)) == 2
+    assert signs(m) == [("-0.5", "koron"), ("-0.5", None)]
+
+
+def test_key_signature_sharp_gets_a_printed_sori() -> None:
+    m = measure(note(1, step="F"))
+    with always():
+        persianize_measure(m, random.Random(0))
+    assert signs(m) == [("0.5", "sori")]
+
+
+def test_most_key_signature_flats_stay_flat() -> None:
+    rng = random.Random(0)
+    changed = sum(persianize_measure(measure(note(-1)), rng) for _ in range(1000))
+    assert 100 < changed < 200
 
 
 def test_unaltered_note_gets_a_printed_koron_on_its_earliest_onset() -> None:
@@ -96,3 +114,18 @@ def test_persianized_mxl_reads_back_as_koron_tokens(tmp_path: Path) -> None:
         parts = music_xml_string_to_tokens(archive.read("score.xml").decode())
     lifts = [n.lift for m in parts[0] for n in m if n.rhythm.startswith("note_")]
     assert lifts[0] == "k"
+
+
+def test_western_twins_are_the_originals_of_the_persianized_scores(tmp_path: Path) -> None:
+    persianized = tmp_path / "persian"
+    pdmx = tmp_path / "pdmx"
+    persianized.mkdir()
+    (pdmx / "1" / "2").mkdir(parents=True)
+    for stem in ("QmB", "QmA"):
+        (persianized / f"{stem}-fa.mxl").touch()
+        (pdmx / "1" / "2" / f"{stem}.mxl").touch()
+    (pdmx / "1" / "2" / "QmNotPersianized.mxl").touch()
+
+    sources = convert_persian.western_twin_sources(persianized, pdmx)
+
+    assert [path.name for path in sources] == ["QmA.mxl", "QmB.mxl"]
